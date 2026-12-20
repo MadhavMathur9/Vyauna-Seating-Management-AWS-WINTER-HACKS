@@ -1,0 +1,11 @@
+node_modules
+dist
+.aws-sam
+.env
+.env.*
+*.log
+.DS_Store
+coverage
+backend/sam-package
+vyauna-backend-sam.zip
+vyauna-frontend-dist.zip

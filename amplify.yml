@@ -1,0 +1,21 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - corepack enable
+        - corepack prepare pnpm@9.15.9 --activate
+        - pnpm install --frozen-lockfile || pnpm install
+    build:
+      commands:
+        - pnpm --filter @shaadi/core-solver build
+        - pnpm --filter @shaadi/frontend build
+  artifacts:
+    baseDirectory: frontend/dist
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - packages/core-solver/node_modules/**/*
+      - frontend/node_modules/**/*

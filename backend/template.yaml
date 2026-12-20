@@ -1,0 +1,242 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Shaadi Seating Solver — Serverless Parallel Step Functions & Strands NL Backend
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64
+    MemorySize: 1024
+    Timeout: 30
+    Environment:
+      Variables:
+        EVENTS_TABLE_NAME:
+          Ref: EventsTable
+        PLANS_TABLE_NAME:
+          Ref: PlansTable
+
+Resources:
+  ShaadiApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      Cors:
+        AllowOrigin: "'*'"
+        AllowMethods: "'GET,POST,PUT,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: shaadi-events
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: eventId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventId
+          KeyType: HASH
+
+  PlansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: shaadi-plans
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: eventId
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventId
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  EventsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handlers/events.handler
+      Runtime: nodejs22.x
+      MemorySize: 1024
+      Timeout: 30
+      Environment:
+        Variables:
+          EVENTS_TABLE_NAME:
+            Ref: EventsTable
+          PLANS_TABLE_NAME:
+            Ref: PlansTable
+          STATE_MACHINE_ARN:
+            Ref: SolveStateMachine
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName:
+              Ref: EventsTable
+        - DynamoDBReadPolicy:
+            TableName:
+              Ref: PlansTable
+        - StepFunctionsExecutionPolicy:
+            StateMachineName:
+              Fn::GetAtt:
+                - SolveStateMachine
+                - Name
+        - Statement:
+            - Effect: Allow
+              Action:
+                - states:DescribeExecution
+              Resource:
+                Fn::Sub: arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:${SolveStateMachine.Name}:*
+      Events:
+        GetEvent:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}
+            Method: GET
+        PutEvent:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}
+            Method: PUT
+        ListPlans:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}/plans
+            Method: GET
+        SolveEvent:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}/solve
+            Method: POST
+        RestorePlan:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}/restore/{version}
+            Method: POST
+
+  ValidatePlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handlers/validatePlan.handler
+      Runtime: nodejs22.x
+      MemorySize: 512
+      Timeout: 15
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName:
+              Ref: EventsTable
+
+  SolverWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handlers/solverWorker.handler
+      Runtime: nodejs22.x
+      MemorySize: 1536
+      Timeout: 15
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName:
+              Ref: EventsTable
+
+  SelectBestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handlers/selectBest.handler
+      Runtime: nodejs22.x
+      MemorySize: 1024
+      Timeout: 15
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName:
+              Ref: EventsTable
+        - DynamoDBCrudPolicy:
+            TableName:
+              Ref: PlansTable
+
+  NlRulesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: dist/handlers/nlRules.handler
+      Runtime: nodejs22.x
+      MemorySize: 512
+      Timeout: 15
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName:
+              Ref: EventsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: '*'
+      Events:
+        ParseNlRule:
+          Type: Api
+          Properties:
+            RestApiId:
+              Ref: ShaadiApi
+            Path: /events/{eventId}/nl-rules
+            Method: POST
+
+  SolveStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Type: STANDARD
+      DefinitionUri: statemachine/solve-workflow.asl.json
+      DefinitionSubstitutions:
+        ValidatePlanArn:
+          Fn::GetAtt:
+            - ValidatePlanFunction
+            - Arn
+        SolverWorkerArn:
+          Fn::GetAtt:
+            - SolverWorkerFunction
+            - Arn
+        SelectBestArn:
+          Fn::GetAtt:
+            - SelectBestFunction
+            - Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName:
+              Ref: ValidatePlanFunction
+        - LambdaInvokePolicy:
+            FunctionName:
+              Ref: SolverWorkerFunction
+        - LambdaInvokePolicy:
+            FunctionName:
+              Ref: SelectBestFunction
+
+Outputs:
+  ApiUrl:
+    Description: API Gateway endpoint URL for Prod stage
+    Value:
+      Fn::Sub: https://${ShaadiApi}.execute-api.${AWS::Region}.amazonaws.com/prod
+  EventsTableName:
+    Description: DynamoDB EventsTable name
+    Value:
+      Ref: EventsTable
+  PlansTableName:
+    Description: DynamoDB PlansTable name
+    Value:
+      Ref: PlansTable
+  SolveStateMachineArn:
+    Description: Step Functions SolveStateMachine ARN
+    Value:
+      Ref: SolveStateMachine

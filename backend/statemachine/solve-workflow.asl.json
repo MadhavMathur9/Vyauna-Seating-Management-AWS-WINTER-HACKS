@@ -1,0 +1,104 @@
+{
+  "Comment": "Shaadi Seating Solver Parallel Multi-Start Workflow",
+  "StartAt": "ValidatePlan",
+  "States": {
+    "ValidatePlan": {
+      "Type": "Task",
+      "Resource": "${ValidatePlanArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "CheckFeasibility"
+    },
+    "CheckFeasibility": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.hasFatalError",
+          "BooleanEquals": true,
+          "Next": "FailValidation"
+        }
+      ],
+      "Default": "ParallelSolve"
+    },
+    "FailValidation": {
+      "Type": "Pass",
+      "Parameters": {
+        "status": "VALIDATION_FAILED",
+        "eventId.$": "$.eventId",
+        "activeVersion.$": "$.activeVersion",
+        "hasFatalError.$": "$.hasFatalError",
+        "violations.$": "$.violations"
+      },
+      "End": true
+    },
+    "ParallelSolve": {
+      "Type": "Map",
+      "ItemsPath": "$.seeds",
+      "MaxConcurrency": 6,
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "activeVersion.$": "$.activeVersion",
+        "seed.$": "$$.Map.Item.Value",
+        "config.$": "$.config"
+      },
+      "Iterator": {
+        "StartAt": "SolverWorker",
+        "States": {
+          "SolverWorker": {
+            "Type": "Task",
+            "Resource": "${SolverWorkerArn}",
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException"
+                ],
+                "IntervalSeconds": 1,
+                "MaxAttempts": 2,
+                "BackoffRate": 2
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": "$.candidates",
+      "Next": "SelectBestAndDiff"
+    },
+    "SelectBestAndDiff": {
+      "Type": "Task",
+      "Resource": "${SelectBestArn}",
+      "Parameters": {
+        "eventId.$": "$.eventId",
+        "expectedVersion.$": "$.activeVersion",
+        "label.$": "$.label",
+        "candidates.$": "$.candidates",
+        "config.$": "$.config"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "End": true
+    }
+  }
+}
