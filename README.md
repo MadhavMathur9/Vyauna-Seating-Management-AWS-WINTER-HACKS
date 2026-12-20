@@ -4,7 +4,7 @@
 
 - **Live Web App (AWS Amplify Hosting):** https://vyauna-seating.amplify.app/
 - **Live Serverless API (AWS API Gateway · `ap-south-1`):** `https://ov19ph70c2.execute-api.ap-south-1.amazonaws.com/prod`
-- **Source Repository:** https://github.com/MadhavMathur9/vyauna-seating-management
+- **Source Repository:** https://github.com/MadhavMathur9/Vyauna-Seating-Management-AWS-WINTER-HACKS
 
 Vyauna turns static event floor plans into a **live thermal, acoustic, and constraint-aware digital twin**. Built for **AWS Winter Hacks 2026**, it optimizes 400+ guest seating across 44 round banquet tables, 6 patio heaters, a South Entrance cold wind draught, a high-noise DJ booth, wheelchair space buffers, elder/infant thermal thresholds, family cohesion blocks, and keep-apart rivalry constraints — while repairing mid-event disruptions without scrambling already-seated tables.
 
